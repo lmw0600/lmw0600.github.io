@@ -305,6 +305,7 @@
           <div class="card"><div class="lb"><span style="color:var(--green)">▾</span> 이번달 수입</div><div class="vv" id="homeInc">0</div></div>
           <div class="card"><div class="lb"><span style="color:var(--red)">▴</span> 이번달 지출</div><div class="vv" id="homeExp">0</div></div>
         </div>
+        <div id="capNotice" class="hint" style="display:none;margin:-4px 4px 10px;padding:8px 10px;background:#F3EEFC;border-radius:8px;color:#7B4DCF;font-size:12px;"></div>
         <div class="card" id="goalCard" onclick="toggleGoalBasis()" style="cursor:pointer;">
           <div style="display:flex;justify-content:space-between;align-items:baseline;">
             <span class="hero-label" id="goalLabel">🎯 경제적 자유까지 (금융자산)</span>
@@ -442,6 +443,7 @@
       <h3>1. 수익·비용 (IS)</h3>
       <div id="is-table-inc"></div>
       <div id="is-table-exp"></div>
+      <div id="is-table-cap"></div>
     </div>
 
     <div class="card">
@@ -611,6 +613,9 @@
     // ===== 카테고리 정의 =====
     const isIncCats = ['급여', '퇴직급여', '이자', '배당', '주식거래이익', '기타'];
     const isExpCats = ['식비', '생활비(마트)', '보험료', '주거/통신', '카페/간식', '쇼핑/미용', '세금/이자', '주담대 이자', '취미/유흥', '용돈/경조사', '의료비', '여행', '곗돈', '기부금', '교통비', '기타'];
+    // 일시·자본성 항목 (부동산 취득 등) — 수입/지출 분석·저축률·생활비 평균에서 제외
+    const capIncCats = ['자금조달/증여 입금', '기타 일회성 수입'];
+    const capExpCats = ['취득세·등기 등 부대비용', '중개·이사·인테리어', '기타 자본성 지출'];
     const bsCats = ['예금/현금', '퇴직연금/IRP/ISA', '현물'];
     const bsPersonalLiab = ['신용대출/기타대출'];
     const bsCommonAsset = ['부동산(힐스테이트)', '임차 보증금'];
@@ -710,10 +715,15 @@
         const investable = stockTotal + pension; // 은퇴 소득창출 자산(투자+연금, 예금·현금·현물 제외)
         const savingsRate = income > 0 ? (income - expense) / income * 100 : 0;
         const assetIncome = ['eunhye', 'minwook'].reduce((a, p) => a + (d.is[`${p}-inc-배당`] || 0) + (d.is[`${p}-inc-이자`] || 0), 0);
+        let capInc = 0, capExp = 0;
+        ['eunhye', 'minwook'].forEach(p => {
+            capIncCats.forEach(c => capInc += (d.is[`${p}-capinc-${c}`] || 0));
+            capExpCats.forEach(c => capExp += (d.is[`${p}-capexp-${c}`] || 0));
+        });
         const krAsset = P.eunhye.krAsset + P.minwook.krAsset + commonAsset, usAsset = P.eunhye.usAsset + P.minwook.usAsset;
         const compTotal = { realEstate: realEstate + deposit, stock: stockTotal, pension, cash, coin };
         const total = { income, expense, net: income - expense, totalAsset, totalLiab, netWorth: totalAsset - totalLiab, comp: compTotal, stockPrincipal, stockRate, pensionPrincipal, pensionRate, investRate, financial, savingsRate, krAsset, usAsset };
-        return { income, expense, net: income - expense, stockTotal, stockPrincipal, stockRate, pensionPrincipal, pensionRate, investRate, cash, pension, coin, realEstate, deposit, personalLiab: pLiab, commonLiab: cLiab, totalAsset, totalLiab, netWorth: totalAsset - totalLiab, financial, investable, savingsRate, assetIncome, krAsset, usAsset, person: { total, eunhye: eh, minwook: mw }, raw: d };
+        return { capInc, capExp, income, expense, net: income - expense, stockTotal, stockPrincipal, stockRate, pensionPrincipal, pensionRate, investRate, cash, pension, coin, realEstate, deposit, personalLiab: pLiab, commonLiab: cLiab, totalAsset, totalLiab, netWorth: totalAsset - totalLiab, financial, investable, savingsRate, assetIncome, krAsset, usAsset, person: { total, eunhye: eh, minwook: mw }, raw: d };
     }
     const monthHasData = (y, m) => { const c = computeMonth(y, m); return c.totalAsset > 0 || c.income > 0 || c.expense > 0; };
 
@@ -724,10 +734,10 @@
     }
     // 연간(합산) 요약
     function computeYear(y) {
-        let income = 0, expense = 0;
-        for (let m = 1; m <= 12; m++) { const c = computeMonth(y, m); income += c.income; expense += c.expense; }
+        let income = 0, expense = 0, capInc = 0, capExp = 0;
+        for (let m = 1; m <= 12; m++) { const c = computeMonth(y, m); income += c.income; expense += c.expense; capInc += c.capInc; capExp += c.capExp; }
         const snap = computeMonth(y, lastSnapshotMonth(y));
-        return Object.assign({}, snap, { income, expense, net: income - expense, snapMonth: lastSnapshotMonth(y) });
+        return Object.assign({}, snap, { income, expense, capInc, capExp, net: income - expense, snapMonth: lastSnapshotMonth(y) });
     }
     // 데이터 있는 월을 시간순으로
     function buildSeries() {
@@ -755,6 +765,17 @@
         document.getElementById('heroNet').innerHTML = fmt(c.netWorth) + '<small> 원</small>';
         document.getElementById('homeInc').innerText = fmt(c.income);
         document.getElementById('homeExp').innerText = fmt(c.expense);
+        (function () {
+            const el = document.getElementById('capNotice'); if (!el) return;
+            const ci = c.capInc || 0, ce = c.capExp || 0;
+            if (ci || ce) {
+                const parts = [];
+                if (ce) parts.push(`지출 +${fmt(ce)}원`);
+                if (ci) parts.push(`입금 +${fmt(ci)}원`);
+                el.innerHTML = `📌 일시·자본성 항목 ${parts.join(' · ')} <span style="color:var(--t3)">(위 수입·지출·저축률에서 제외됨)</span>`;
+                el.style.display = 'block';
+            } else el.style.display = 'none';
+        })();
 
         // MoM(전월대비) / YoY(전년동월대비) — 달력 기준, 데이터 없으면 해당 배지 생략
         const s = buildSeries();
@@ -959,7 +980,7 @@
         const ins = [];
         let py = parseInt(currentY), pm = parseInt(currentM) - 1; if (pm === 0) { pm = 12; py -= 1; }
         const prev = monthHasData(py, pm) ? computeMonth(py, pm) : null;
-        const es = buildSeries().filter(x => x.c.expense > 0 && !(x.y === 2026 && x.m === 7)).slice(-6);
+        const es = buildSeries().filter(x => x.c.expense > 0).slice(-6);
         const avgExp = es.length ? es.reduce((a, x) => a + x.c.expense, 0) / es.length : 0;
         // 1) 비상자금
         if (avgExp > 0) {
@@ -1057,9 +1078,9 @@
         alert('✅ 설정이 저장되었습니다.');
     };
 
-    // 과거 1년 평균 연환산 지출 (2026-7 부동산 매매월 제외)
+    // 과거 1년 평균 연환산 지출 (부동산 취득 등 자본성 항목은 입력 단계에서 분리됨)
     function avgAnnualExpense() {
-        const s = buildSeries().filter(x => x.c.expense > 0 && !(x.y === 2026 && x.m === 7));
+        const s = buildSeries().filter(x => x.c.expense > 0);
         const recent = s.slice(-12);
         if (!recent.length) return 0;
         const avgMonthly = recent.reduce((a, x) => a + x.c.expense, 0) / recent.length;
@@ -1071,7 +1092,7 @@
         document.getElementById('goalEditLiving').value = Number(goalLivingAnnual).toLocaleString('ko-KR');
         const rec = avgAnnualExpense();
         const recEl = document.getElementById('goalLivingRec');
-        if (rec > 0) recEl.innerHTML = `추천: 과거 1년 평균 지출 <b style="color:var(--blue);cursor:pointer" onclick="document.getElementById('goalEditLiving').value='${rec.toLocaleString('ko-KR')}'">연 ${rec.toLocaleString('ko-KR')}원</b> (2026년 7월 부동산 매매 제외) · 탭하면 입력`;
+        if (rec > 0) recEl.innerHTML = `추천: 과거 1년 평균 지출 <b style="color:var(--blue);cursor:pointer" onclick="document.getElementById('goalEditLiving').value='${rec.toLocaleString('ko-KR')}'">연 ${rec.toLocaleString('ko-KR')}원</b> (일시·자본성 항목 제외) · 탭하면 입력`;
         else recEl.textContent = '지출 데이터가 쌓이면 과거 1년 평균을 추천해드립니다.';
         document.getElementById('goalEditOverlay').style.display = 'flex';
     };
@@ -1415,6 +1436,22 @@
             <span class="is-total" id="is-total-exp-${c}"></span>
         </div>`);
         document.getElementById('is-table-exp').innerHTML = expHtml;
+
+        let capHtml = `<div class="is-section-label" style="color:#7B4DCF;margin-top:14px;">[일시·자본성 항목] <span class="hint" style="font-weight:400;">부동산 취득 등 일회성 · 수입/지출 분석에서 자동 제외</span></div>` + head;
+        capIncCats.forEach(c => capHtml += `<div class="is-row">
+            <span class="is-label">${c} <span style="color:var(--green);font-size:10px;">입금</span></span>
+            <input type="text" id="is-eunhye-capinc-${c}" onkeyup="saveData(); updateUI();">
+            <input type="text" id="is-minwook-capinc-${c}" onkeyup="saveData(); updateUI();">
+            <span class="is-total" id="is-total-capinc-${c}"></span>
+        </div>`);
+        capExpCats.forEach(c => capHtml += `<div class="is-row">
+            <span class="is-label">${c} <span style="color:var(--red);font-size:10px;">지출</span></span>
+            <input type="text" id="is-eunhye-capexp-${c}" onkeyup="saveData(); updateUI();">
+            <input type="text" id="is-minwook-capexp-${c}" onkeyup="saveData(); updateUI();">
+            <span class="is-total" id="is-total-capexp-${c}"></span>
+        </div>`);
+        capHtml += `<p class="hint" style="margin:6px 0 0;">취득세·중개비·이사비·증여 입금처럼 한 번만 크게 발생하는 항목은 여기에 입력하세요. 순자산은 자산·부채 잔액으로 계산되므로 영향이 없고, 지출 추이·저축률·생활비 평균만 깨끗해집니다.</p>`;
+        document.getElementById('is-table-cap').innerHTML = capHtml;
     };
     // IS 합계(은혜+민욱) 갱신
     const updateISTotals = () => {
@@ -1430,6 +1467,14 @@
             const e = d.is[`eunhye-exp-${c}`] || 0, m = d.is[`minwook-exp-${c}`] || 0;
             eeh += e; emw += m;
             const el = document.getElementById(`is-total-exp-${c}`); if (el) el.textContent = (e + m) ? fmt(e + m) : '';
+        });
+        capIncCats.forEach(c => {
+            const e = d.is[`eunhye-capinc-${c}`] || 0, m = d.is[`minwook-capinc-${c}`] || 0;
+            const el = document.getElementById(`is-total-capinc-${c}`); if (el) el.textContent = (e + m) ? fmt(e + m) : '';
+        });
+        capExpCats.forEach(c => {
+            const e = d.is[`eunhye-capexp-${c}`] || 0, m = d.is[`minwook-capexp-${c}`] || 0;
+            const el = document.getElementById(`is-total-capexp-${c}`); if (el) el.textContent = (e + m) ? fmt(e + m) : '';
         });
         const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v ? fmt(v) : '0'; };
         set('is-sum-inc-eunhye', ieh); set('is-sum-inc-minwook', imw); set('is-sum-inc-total', ieh + imw);
@@ -1521,6 +1566,8 @@
         ['eunhye', 'minwook'].forEach(p => {
             isIncCats.forEach(c => d.is[`${p}-inc-${c}`] = parseNum(document.getElementById(`is-${p}-inc-${c}`).value));
             isExpCats.forEach(c => d.is[`${p}-exp-${c}`] = parseNum(document.getElementById(`is-${p}-exp-${c}`).value));
+            capIncCats.forEach(c => { const el = document.getElementById(`is-${p}-capinc-${c}`); if (el) d.is[`${p}-capinc-${c}`] = parseNum(el.value); });
+            capExpCats.forEach(c => { const el = document.getElementById(`is-${p}-capexp-${c}`); if (el) d.is[`${p}-capexp-${c}`] = parseNum(el.value); });
         });
         bsCommonAsset.forEach(c => d.bs[`com-asset-${c}`] = parseNum(document.getElementById(`bs-com-asset-${c}`).value));
         bsCommonLiab.forEach(c => d.bs[`com-liab-${c}`] = parseNum(document.getElementById(`bs-com-liab-${c}`).value));
@@ -1548,6 +1595,8 @@
         ['eunhye', 'minwook'].forEach(p => {
             isIncCats.forEach(c => document.getElementById(`is-${p}-inc-${c}`).value = d.is[`${p}-inc-${c}`] ? fmt(d.is[`${p}-inc-${c}`]) : '');
             isExpCats.forEach(c => document.getElementById(`is-${p}-exp-${c}`).value = d.is[`${p}-exp-${c}`] ? fmt(d.is[`${p}-exp-${c}`]) : '');
+            capIncCats.forEach(c => { const el = document.getElementById(`is-${p}-capinc-${c}`); if (el) el.value = d.is[`${p}-capinc-${c}`] ? fmt(d.is[`${p}-capinc-${c}`]) : ''; });
+            capExpCats.forEach(c => { const el = document.getElementById(`is-${p}-capexp-${c}`); if (el) el.value = d.is[`${p}-capexp-${c}`] ? fmt(d.is[`${p}-capexp-${c}`]) : ''; });
         });
         bsCommonAsset.forEach(c => document.getElementById(`bs-com-asset-${c}`).value = d.bs[`com-asset-${c}`] ? fmt(d.bs[`com-asset-${c}`]) : '');
         bsCommonLiab.forEach(c => document.getElementById(`bs-com-liab-${c}`).value = d.bs[`com-liab-${c}`] ? fmt(d.bs[`com-liab-${c}`]) : '');
@@ -1698,7 +1747,7 @@
         md += `\n`;
 
         // 리스크·현금흐름 지표
-        const es = buildSeries().filter(x => x.c.expense > 0 && !(x.y === 2026 && x.m === 7)).slice(-6);
+        const es = buildSeries().filter(x => x.c.expense > 0).slice(-6);
         const avgExp = es.length ? es.reduce((a, x) => a + x.c.expense, 0) / es.length : 0;
         md += `## 리스크·현금흐름 지표\n| 항목 | 값 |\n|---|---|\n`;
         md += `| 비상자금(예금·현금) | ${fmt(c.cash)}원 (월 지출의 ${avgExp > 0 ? (c.cash / avgExp).toFixed(1) : '-'}개월분) |\n`;
@@ -1753,6 +1802,12 @@
             if (eh || mw) md += `| ${cat} | ${fmt(eh)} | ${fmt(mw)} | ${fmt(eh + mw)} |\n`;
         });
         md += `\n`;
+        if (c.capInc || c.capExp) {
+            md += `### 일시·자본성 항목 (부동산 취득 등 · 위 수입/지출·저축률 분석에서 제외됨)\n| 구분 | 항목 | 은혜 | 민욱 | 합계 |\n|---|---|---|---|---|\n`;
+            capIncCats.forEach(cat => { const eh = d.is[`eunhye-capinc-${cat}`] || 0, mw = d.is[`minwook-capinc-${cat}`] || 0; if (eh || mw) md += `| 입금 | ${cat} | ${fmt(eh)} | ${fmt(mw)} | ${fmt(eh + mw)} |\n`; });
+            capExpCats.forEach(cat => { const eh = d.is[`eunhye-capexp-${cat}`] || 0, mw = d.is[`minwook-capexp-${cat}`] || 0; if (eh || mw) md += `| 지출 | ${cat} | ${fmt(eh)} | ${fmt(mw)} | ${fmt(eh + mw)} |\n`; });
+            md += `\n`;
+        }
 
         // 투자 포트폴리오 상세 (전체)
         md += `## 투자(주식/채권/코인) 포트폴리오 상세\n| 담당자 | 구분 | 종목명 | 평가금액 | 원금 | 수익률 |\n|---|---|---|---|---|---|\n`;
@@ -2305,7 +2360,7 @@
     // ======================================================================
     //  Supabase (로그인 + 클라우드 + 실시간) — 원본 로직 보존
     // ======================================================================
-    console.log('%c으네우기 자산 · build 2026-12-05 · v38 (주담대 이자 실납부 반영)', 'color:#3182F6;font-weight:bold;');
+    console.log('%c으네우기 자산 · build 2026-12-05 · v40 (자본성 항목 안내)', 'color:#3182F6;font-weight:bold;');
     const SUPABASE_URL = 'https://gzawagokeovqwcxqdhhj.supabase.co';
     const SUPABASE_KEY = 'sb_publishable_t2oCi4QHhO9nMuMqNDgFMw_gL4ypNFh';
     const ALLOWED_EMAILS = ['lmw0600@gmail.com', 'leeunhae2@gmail.com'];
@@ -2541,7 +2596,7 @@
         return { months: months, summary: summary };
     }
 
-    document.getElementById('verText').innerText = 'build 2026-12-05 · v38 (주담대 이자 실납부 반영)';
+    document.getElementById('verText').innerText = 'build 2026-12-05 · v40 (자본성 항목 안내)';
 </script>
 </body>
 </html>
