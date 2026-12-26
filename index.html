@@ -2368,7 +2368,7 @@
     let sb = null, session = null, cloudSnapshots = {}, realtimeChannel = null, appStarted = false;
 
     function initAuth() {
-        sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'pkce' } });
         sb.auth.getSession().then(({ data }) => handleSession(data.session));
         sb.auth.onAuthStateChange((_e, s) => handleSession(s));
     }
